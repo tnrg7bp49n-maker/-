@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>数字化生存 - 系统启动中...</title> <!-- 标题会动态变化 -->
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Segoe UI', 'Roboto', sans-serif;
+            background-color: #000;
+        }
+
+        /* --- 巧思1：开屏加载页 (Loader) --- */
+        #loader {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #050505;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Courier New', monospace;
+            color: #00ff9d;
+        }
+        .loader-text {
+            font-size: 24px;
+            margin-bottom: 20px;
+            text-shadow: 0 0 10px #00ff9d;
+            letter-spacing: 2px;
+        }
+        .progress-container {
+            width: 300px;
+            height: 4px;
+            background: #111;
+            border-radius: 2px;
+            overflow: hidden;
+            position: relative;
+        }
+        .progress-bar {
+            width: 0%;
+            height: 100%;
+            background: #00ff9d;
+            box-shadow: 0 0 10px #00ff9d;
+            transition: width 0.1s linear;
+        }
+        .loader-log {
+            margin-top: 15px;
+            font-size: 12px;
+            color: #00f2ff;
+            opacity: 0.7;
+            height: 20px;
+        }
+
+        /* 背景图 */
+        #bg-image {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background-image: url('bg.jpg'); 
+            background-size: cover;
+            background-position: center;
+            z-index: 0;
+        }
+
+        /* --- 巧思2：比特雨 Canvas --- */
+        #bit-rain {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1; /* 在背景图之上，在图谱之下 */
+            pointer-events: none;
+        }
+
+        .mask {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle, rgba(10,15,30,0.6) 0%, rgba(5,10,20,0.95) 100%);
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        #main {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            z-index: 2;
+            opacity: 0; /* 初始隐藏，等加载完显示 */
+            transition: opacity 1s ease;
+        }
+
+        /* --- 标题与故障特效 --- */
+        .header {
+            position: absolute;
+            top: 30px;
+            left: 30px;
+            z-index: 100;
+            pointer-events: none;
+            border-left: 4px solid #00f2ff;
+            padding-left: 20px;
+            opacity: 0; /* 初始隐藏 */
+            transform: translateX(-20px);
+            transition: all 1s ease 0.5s; /* 延迟显示 */
+        }
+        /* 当 body 有 loaded 类时，显示标题 */
+        body.loaded .header {
+            opacity: 1;
+            transform: translateX(0);
+        }
+
+        h1 {
+            color: #fff;
+            margin: 0;
+            font-size: 36px;
+            letter-spacing: 2px;
+            text-shadow: 0 0 15px rgba(0,242,255,0.7);
+            /* 巧思3：故障动画 */
+            animation: glitch 3s infinite; 
+            position: relative;
+        }
+        
+        @keyframes glitch {
+            0% { text-shadow: 0 0 15px rgba(0,242,255,0.7); transform: translate(0); }
+            92% { text-shadow: 0 0 15px rgba(0,242,255,0.7); transform: translate(0); }
+            93% { text-shadow: 2px 0 15px rgba(255,0,0,0.7); transform: translate(-2px, 1px); }
+            94% { text-shadow: -2px 0 15px rgba(0,0,255,0.7); transform: translate(2px, -1px); }
+            95% { text-shadow: 0 0 15px rgba(0,242,255,0.7); transform: translate(0); }
+            100% { text-shadow: 0 0 15px rgba(0,242,255,0.7); transform: translate(0); }
+        }
+
+        .subtitle {
+            color: #00f2ff;
+            font-size: 14px;
+            margin-top: 5px;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+        }
+
+        /* 署名卡片 */
+        .credits-box {
+            position: absolute;
+            top: 30px;
+            right: 30px;
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-right: 3px solid #00f2ff;
+            padding: 15px 25px;
+            border-radius: 4px;
+            z-index: 100;
+            backdrop-filter: blur(8px);
+            font-family: 'Segoe UI', sans-serif;
+            text-align: right;
+            box-shadow: 0 5px 20px rgba(0, 0, 0, 0.5);
+            opacity: 0;
+            transform: translateY(-20px);
+            transition: all 1s ease 0.8s;
+        }
+        body.loaded .credits-box {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .credit-item { margin: 6px 0; font-size: 14px; color: #eee; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+        .role-tag { color: #00f2ff; font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; background: rgba(0, 242, 255, 0.1); padding: 2px 6px; border-radius: 3px; border: 1px solid rgba(0, 242, 255, 0.3); }
+        .name-text { font-weight: 500; letter-spacing: 1px; }
+
+        /* 控制台 */
+        .console {
+            position: absolute; bottom: 30px; left: 30px; width: 300px; height: 120px;
+            background: rgba(0, 0, 0, 0.85); border: 1px solid #333; border-left: 3px solid #00ff9d;
+            z-index: 100; padding: 10px; font-family: 'Courier New', monospace; font-size: 12px; color: #00ff9d;
+            overflow: hidden; box-shadow: 0 0 20px rgba(0, 255, 157, 0.1); pointer-events: none;
+            opacity: 0; transition: opacity 1s ease 1s;
+        }
+        body.loaded .console { opacity: 1; }
+        .console-title { border-bottom: 1px solid #333; padding-bottom: 5px; margin-bottom: 5px; font-weight: bold; opacity: 0.7; }
+        .console-content { height: 80px; display: flex; flex-direction: column-reverse; }
+        .log-line { margin: 2px 0; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        /* 按钮 */
+        .controls {
+            position: absolute; bottom: 30px; right: 30px; z-index: 100; display: flex; flex-direction: column; gap: 10px;
+            opacity: 0; transition: opacity 1s ease 1.2s;
+        }
+        body.loaded .controls { opacity: 1; }
+        .btn {
+            background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); color: #fff; padding: 8px 20px;
+            cursor: pointer; backdrop-filter: blur(5px); transition: all 0.3s; font-size: 13px; text-align: right; border-radius: 4px;
+        }
+        .btn:hover { background: rgba(0, 242, 255, 0.2); border-color: #00f2ff; padding-right: 30px; }
+        .btn.active { background: #00f2ff; color: #000; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <!-- 1. 开屏加载动画 -->
+    <div id="loader">
+        <div class="loader-text">SYSTEM INITIALIZING</div>
+        <div class="progress-container">
+            <div class="progress-bar" id="progressBar"></div>
+        </div>
+        <div class="loader-log" id="loaderLog">Connecting to Node...</div>
+    </div>
+
+    <!-- 背景层 -->
+    <div id="bg-image"></div>
+    <div class="mask"></div>
+    <!-- 2. 比特雨特效层 -->
+    <canvas id="bit-rain"></canvas>
+
+    <!-- 标题 -->
+    <div class="header">
+        <h1>数字化生存</h1>
+        <div class="subtitle">Being Digital / 1996</div>
+    </div>
+
+    <!-- 署名 -->
+    <div class="credits-box">
+        <div class="credit-item"><span class="role-tag">RESEARCH</span><span class="name-text">资料：周皓林</span></div>
+        <div class="credit-item"><span class="role-tag">PRODUCTION</span><span class="name-text">制作：李增堯</span></div>
+    </div>
+
+    <!-- 控制台 -->
+    <div class="console">
+        <div class="console-title">SYSTEM_LOG // BIT_STREAM_V1.0</div>
+        <div class="console-content" id="consoleLog">
+            <div class="log-line">> System initialized...</div>
+            <div class="log-line">> Loading nodes... 52 objects found.</div>
+            <div class="log-line">> Ready. Waiting for user input...</div>
+        </div>
+    </div>
+
+    <!-- 过滤器 -->
+    <div class="controls">
+        <button class="btn active" onclick="resetView(this)">👁 全景视图 (All)</button>
+        <button class="btn" onclick="focusCategory('核心', this)">⚛️ 核心架构 (Core)</button>
+        <button class="btn" onclick="focusCategory('比特物理层', this)">💾 物理基础 (Bits)</button>
+        <button class="btn" onclick="focusCategory('社会生活层', this)">🌍 社会影响 (Society)</button>
+        <button class="btn" onclick="focusCategory('历史语境', this)">📜 作者背景 (Context)</button>
+    </div>
+    
+    <div id="main"></div>
+
+    <script type="text/javascript">
+        // --- 开屏动画逻辑 ---
+        const logs = [
+            "Connecting to MIT Media Lab...",
+            "Loading Negroponte Protocol...",
+            "Decrypting Bits vs Atoms...",
+            "Generating Knowledge Graph...",
+            "Rendering Neural Network...",
+            "System Ready."
+        ];
+        let progress = 0;
+        const progressBar = document.getElementById('progressBar');
+        const loaderLog = document.getElementById('loaderLog');
+        const loader = document.getElementById('loader');
+
+        const loadingInterval = setInterval(() => {
+            progress += Math.random() * 5; // 随机增加进度
+            if (progress > 100) progress = 100;
+            
+            progressBar.style.width = progress + '%';
+            
+            // 随机显示日志
+            if (Math.random() > 0.7) {
+                const logIndex = Math.floor((progress / 100) * logs.length);
+                if (logs[logIndex]) loaderLog.innerText = logs[logIndex];
+            }
+
+            if (progress === 100) {
+                clearInterval(loadingInterval);
+                setTimeout(() => {
+                    // 加载完成
+                    loader.style.opacity = '0';
+                    loader.style.pointerEvents = 'none'; // 穿透
+                    document.body.classList.add('loaded'); // 触发进入动画
+                    document.getElementById('main').style.opacity = '1';
+                    document.title = "数字化生存 - 视觉图谱";
+                    initGraph(); // 初始化图表
+                }, 500);
+            }
+        }, 80); // 调整这里改变加载速度
+
+        // --- 比特雨 (Floating Bits) 逻辑 ---
+        const canvas = document.getElementById('bit-rain');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+        const particles = [];
+
+        function resizeCanvas() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        class Particle {
+            constructor() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.speed = Math.random() * 0.5 + 0.1;
+                this.text = Math.random() > 0.5 ? '1' : '0';
+                this.opacity = Math.random() * 0.5 + 0.1;
+                this.size = Math.random() * 10 + 8;
+            }
+            update() {
+                this.y -= this.speed; // 向上飘
+                if (this.y < 0) {
+                    this.y = height;
+                    this.x = Math.random() * width;
+                }
+                // 偶尔闪烁
+                if(Math.random() > 0.98) this.text = this.text === '1' ? '0' : '1';
+            }
+            draw() {
+                ctx.fillStyle = `rgba(0, 242, 255, ${this.opacity})`;
+                ctx.font = `${this.size}px monospace`;
+                ctx.fillText(this.text, this.x, this.y);
+            }
+        }
+
+        // 初始化粒子
+        for(let i=0; i<80; i++) particles.push(new Particle());
+
+        function animateBits() {
+            ctx.clearRect(0, 0, width, height);
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+            requestAnimationFrame(animateBits);
+        }
+        animateBits();
+
+
+        // --- ECharts 图表逻辑 ---
+        var myChart; 
+        function initGraph() {
+            var chartDom = document.getElementById('main');
+            myChart = echarts.init(chartDom);
+            
+            // ... (这里放入之前的所有图表配置) ...
+            
+            // 为了保持代码整洁，我把之前所有的数据和配置复制到这里
+            // ==========================================
+            const themeColors = { root: '#ffffff', bits: '#FF0087', interface: '#00F2FF', agent: '#FFE600', life: '#00FF9D', industry: '#8B00FF', context: '#888888' };
+            const data = [
+                { id: '0', name: '《数字化生存》', category: 0, symbolSize: 110, itemStyle: { color: themeColors.root, shadowBlur: 20 }, desc: '1996年出版的互联网“圣经”，深入探讨了比特取代原子成为人类生活基本要素的过程。', example: '核心思想：Moving Bits, Not Atoms (移动比特，而非原子)。' },
+                { id: 'A', name: '比特物理学', category: 1, symbolSize: 55, itemStyle: { color: themeColors.bits }, desc: '本书第一部分，探讨数字化生存的物理基础。', example: '不仅仅是技术参数，而是关于信息存在的根本状态。' },
+                { id: 'A1', name: '比特 vs 原子', category: 1, symbolSize: 35, desc: '原子是物质的基本粒子，有重量、难以复制；比特是信息的基本粒子，无重量、光速传输。', example: '案例：为了传输音乐，我们以前运送塑料光盘（原子），现在直接传输MP3文件（比特）。' },
+                { id: 'A2', name: '带宽', category: 1, symbolSize: 30, desc: '传输信息的通道容量。作者认为带宽本身不是瓶颈，瓶颈在于我们使用带宽的方式（浪费）。', example: '比喻：光纤就像是无限宽的高速公路，如果我们只用来传简单的文本，就是巨大的浪费。' },
+                { id: 'A3', name: '数据压缩', category: 1, symbolSize: 30, desc: '通过算法去除冗余信息。它是多媒体技术可行的前提。', example: '案例：一张全黑的图片，不需要传输每个像素的黑色值，只需传输“全是黑色”这一条指令。' },
+                { id: 'A4', name: '多媒体', category: 1, symbolSize: 30, desc: '不是多种媒体的简单堆砌，而是比特的混合重组，是可以交互的数据。', example: '观点：多媒体书不是带视频的书，而是你可以“与之交谈”的书。' },
+                { id: 'A5', name: '尼葛洛庞帝开关', category: 1, symbolSize: 45, desc: '关于通信基础设施的著名预言：信息的传输路径将发生“天地倒置”。', example: '预言：天上飞的（广播电视）将转入地下光纤；地下跑的（有线电话）将飞到天上（无线移动通信）。' },
+                { id: 'B', name: '人性化界面', category: 2, symbolSize: 55, itemStyle: { color: themeColors.interface }, desc: '本书第二部分，核心观点是“最好的界面是不可见的”。', example: '目标：计算机应该变得像空气一样无处不在，却又让人感觉不到它的存在。' },
+                { id: 'B1', name: '去鼠标化', category: 2, symbolSize: 30, desc: '鼠标只是2D屏幕时代的过渡工具。未来的交互将回归人类本能：手指和手势。', example: '案例：著名的“Put That There”实验，通过手指指向和语音命令结合来操作物体。' },
+                { id: 'B2', name: '语音识别', category: 2, symbolSize: 35, desc: '不仅是听写（Dictation），更是理解（Understanding）。包括识别语气、语调和弦外之音。', example: '案例：当你用讽刺的语气说“那是肯定的”，计算机应能听出其中的否定意味。' },
+                { id: 'B3', name: '虚拟现实 (VR)', category: 2, symbolSize: 35, desc: '通过技术手段提高“感官带宽”，让人完全沉浸在比特构建的世界中。', example: '案例：飞行模拟器是VR最早的雏形，它让比特模拟了原子的危险环境。' },
+                { id: 'B4', name: '眼睛追踪', category: 2, symbolSize: 25, desc: '计算机应当知道用户在看哪里，以此来判断用户的注意力焦点，从而提供服务。', example: '应用：如果你盯着屏幕上的某个单词看很久，电脑应该自动显示它的字典释义。' },
+                { id: 'B5', name: '智能穿戴', category: 2, symbolSize: 30, desc: '计算机不再是放在桌上的盒子，而是成为衣物甚至身体的一部分。', example: '案例：Active Badge（智能胸牌），可以让系统随时知道你在大楼的哪个位置，自动接通身边的电话。' },
+                { id: 'C', name: '智能代理人', category: 3, symbolSize: 55, itemStyle: { color: themeColors.agent }, desc: '界面的未来不是“直接操纵”，而是“委托”。我们需要数字化的代理人来处理信息过载。', example: '对应现代技术：Siri, Alexa, ChatGPT。' },
+                { id: 'C1', name: '数字管家', category: 3, symbolSize: 40, desc: '书中经典隐喻。好的代理人像训练有素的英国管家，不需要你吩咐，就知道该什么时候打断你，什么时候保持沉默。', example: '功能：通过长期观察你的行为，它知道你喜欢白葡萄酒而不是红葡萄酒。' },
+                { id: 'C2', name: '过滤器', category: 3, symbolSize: 35, desc: '在比特无限的时代，价值不在于信息的生产，而在于信息的筛选和过滤。', example: '观点：如果没有过滤器，互联网就是以光速喷涌而出的垃圾。' },
+                { id: 'C3', name: '我的日报', category: 3, symbolSize: 45, desc: '(The Daily Me) 基于个人兴趣定制的新闻服务。世界上只有一版报纸，就是为你量身定做的版本。', example: '现实映射：今日头条、抖音的推荐算法流。' },
+                { id: 'C4', name: '社交过滤', category: 3, symbolSize: 30, desc: '基于“协同过滤”原理。系统向你推荐内容，是因为“像你一样的人”也喜欢这个内容。', example: '案例：你可能因为朋友的推荐而看一部电影，计算机应该模拟这种社交推荐机制。' },
+                { id: 'D', name: '数字化生活', category: 4, symbolSize: 55, itemStyle: { color: themeColors.life }, desc: '本书第三部分，预言了后信息时代的社会形态。', example: '核心特征：权力分散、全球化、个人主义。' },
+                { id: 'D1', name: '非同步交流', category: 4, symbolSize: 35, desc: '打破了通讯必须“同时在场”的限制。让人们从时间的奴役中解放出来。', example: '案例：以前打电话必须两人同时在线，现在发Email或语音留言，可以随时回复。' },
+                { id: 'D2', name: '随选视频 (VOD)', category: 4, symbolSize: 40, desc: 'Video on Demand。彻底改变广播电视模式，“黄金时段”就是“我的时段”。', example: '观点：未来的电视节目将像书店里的书一样，随时等你取阅，而不是按时刻表播放。' },
+                { id: 'D3', name: '版权挑战', category: 4, symbolSize: 30, desc: '当比特可以被零成本无限完美复制时，传统的知识产权法律将面临失效。', example: '问题：借给朋友一本书（原子），我也就没有了；发给朋友一个文件（比特），我们俩都有。' },
+                { id: 'D4', name: '寓教于乐', category: 4, symbolSize: 30, desc: '提倡建构主义教育。利用计算机让孩子在“做”中学，而不是被灌输。', example: '案例：LOGO语言（海龟画图），让孩子通过编程来学习几何和逻辑。' },
+                { id: 'D5', name: '数字鸿沟', category: 4, symbolSize: 35, desc: '数字化可能导致拥有比特的人（富裕/年轻）和没有比特的人（贫穷/年老）之间差距拉大。', example: '反思：这是一个严重的社会学问题，技术进步本身无法解决分配不公。' },
+                { id: 'D6', name: '全球化悖论', category: 4, symbolSize: 30, desc: '数字化虽然连接了全球，但也意外地让人们更关注本土和小圈子。', example: '现象：互联网让我们可以只和志同道合的人交流，可能导致“回音室效应”。' },
+                { id: 'E', name: '产业变革', category: 5, symbolSize: 50, itemStyle: { color: themeColors.industry }, desc: '计算机、出版、广播影视三大产业的边界消失，融合为一。', example: '趋势：比特就是比特，无论是文字、声音还是图像。' },
+                { id: 'E1', name: '推 -> 拉', category: 5, symbolSize: 45, desc: '传播模式的根本转变。从广播台“推”(Push) 给大众，变为用户根据需求“拉”(Pull) 取信息。', example: '对比：看电视是“推”，上网冲浪是“拉”。' },
+                { id: 'E2', name: '去中心化', category: 5, symbolSize: 40, desc: '互联网没有中央控制室。权力的下放。每个人都是发射台，每个人都是出版社。', example: '比喻：像鱼群一样，没有指挥官，但整体呈现出智能。' },
+                { id: 'E3', name: '大众传媒解体', category: 5, symbolSize: 35, desc: '“大众”作为一个统一的受众群体将不复存在，取而代之的是无数个细分的个人。', example: '结果：不再有适合所有人的新闻联播，只有适合你的新闻流。' },
+                { id: 'F', name: '历史语境', category: 6, symbolSize: 40, itemStyle: { color: themeColors.context }, desc: '理解本书诞生的时代背景对于客观评价其价值至关重要。', example: '时间点：1996年，万维网(WWW)刚刚起步。' },
+                { id: 'F1', name: '尼葛洛庞帝', category: 6, symbolSize: 30, desc: '作者是MIT媒体实验室的创办人，被誉为“数字时代的预言家”。', example: '风格：技术乐观主义者，坚信技术能带来更美好的世界。' },
+                { id: 'F2', name: '《连线》杂志', category: 6, symbolSize: 30, desc: '本书内容主要源自作者在 Wired 杂志上连载多年的“比特与其反思”专栏。', example: '意义：它是硅谷极客文化的代表性刊物。' }
+            ];
+
+            const links = [
+                { source: '0', target: 'A', label: { formatter: '物理基础' } }, { source: '0', target: 'B', label: { formatter: '交互演进' } }, { source: '0', target: 'C', label: { formatter: '智能形态' } },
+                { source: '0', target: 'D', label: { formatter: '社会影响' } }, { source: '0', target: 'E', label: { formatter: '产业重构' } }, { source: '0', target: 'F', label: { formatter: '诞生背景' } },
+                { source: 'A', target: 'A1', label: { formatter: '核心论点' } }, { source: 'A', target: 'A2', label: { formatter: '传输通道' } }, { source: 'A', target: 'A3', label: { formatter: '优化手段' } }, { source: 'A', target: 'A4', label: { formatter: '比特重组' } }, { source: 'A', target: 'A5', label: { formatter: '设施预言' } }, { source: 'A1', target: 'A5', label: { formatter: '引发' }, lineStyle: { type: 'dashed' } },
+                { source: 'B', target: 'B1', label: { formatter: '摆脱' } }, { source: 'B', target: 'B2', label: { formatter: '自然交互' } }, { source: 'B', target: 'B3', label: { formatter: '感官延伸' } }, { source: 'B', target: 'B4', label: { formatter: '捕捉意图' } }, { source: 'B', target: 'B5', label: { formatter: '融入身体' } },
+                { source: 'C', target: 'C1', label: { formatter: '终极形态' } }, { source: 'C', target: 'C2', label: { formatter: '核心功能' } }, { source: 'C', target: 'C3', label: { formatter: '生成产物' } }, { source: 'C2', target: 'C3', label: { formatter: '使得' } }, { source: 'C2', target: 'C4', label: { formatter: '包含' } },
+                { source: 'D', target: 'D1', label: { formatter: '时间解放' } }, { source: 'D', target: 'D2', label: { formatter: '娱乐变革' } }, { source: 'D', target: 'D3', label: { formatter: '法律挑战' } }, { source: 'D', target: 'D4', label: { formatter: '教育理念' } }, { source: 'D', target: 'D5', label: { formatter: '负面效应' } }, { source: 'D', target: 'D6', label: { formatter: '文化冲突' } }, { source: 'D1', target: 'D2', label: { formatter: '技术基础' } },
+                { source: 'E', target: 'E1', label: { formatter: '范式转移' } }, { source: 'E', target: 'E2', label: { formatter: '权力结构' } }, { source: 'E', target: 'E3', label: { formatter: '必然结果' } }, { source: 'E1', target: 'C3', label: { formatter: '体现为' } }, 
+                { source: 'F', target: 'F1', label: { formatter: '作者' } }, { source: 'F', target: 'F2', label: { formatter: '专栏来源' } },
+                { source: 'A2', target: 'D2', label: { formatter: '技术支撑' }, lineStyle: { curveness: 0.2, opacity: 0.4 } }, 
+                { source: 'B2', target: 'C1', label: { formatter: '赋能' }, lineStyle: { curveness: 0.2, opacity: 0.4 } }, 
+                { source: 'E2', target: 'D5', label: { formatter: '悖论/引发' }, lineStyle: { curveness: 0.2, opacity: 0.4 } },
+                { source: 'A1', target: 'D3', label: { formatter: '导致' }, lineStyle: { curveness: 0.2, opacity: 0.4 } } 
+            ];
+
+            option = {
+                backgroundColor: 'transparent', 
+                tooltip: {
+                    trigger: 'item',
+                    enterable: true,
+                    formatter: function (params) {
+                        if (params.dataType === 'node') {
+                            return `
+                            <div style="padding:0; max-width:350px; background:rgba(20,25,35,0.95); border:1px solid ${params.color}; box-shadow:0 4px 20px rgba(0,0,0,0.6); border-radius:8px; backdrop-filter:blur(8px); font-family:'Segoe UI',sans-serif;">
+                                <div style="background:${params.color}; color:#000; padding:8px 12px; font-weight:bold; font-size:16px;">${params.name}</div>
+                                <div style="padding:12px;">
+                                    <div style="margin-bottom:10px;">
+                                        <span style="color:${params.color}; font-size:11px; font-weight:bold; text-transform:uppercase; border:1px solid ${params.color}; padding:2px 5px; border-radius:4px;">学术释义</span>
+                                        <div style="color:#eee; font-size:13px; margin-top:5px; line-height:1.5;">${params.data.desc}</div>
+                                    </div>
+                                    <div style="background:rgba(255,255,255,0.05); padding:8px; border-radius:4px; border-left:3px solid #888;">
+                                        <div style="color:#aaa; font-size:11px; margin-bottom:3px;">📖 原典 / 映射</div>
+                                        <div style="color:#ccc; font-size:12px; line-height:1.4; font-style:italic;">“${params.data.example}”</div>
+                                    </div>
+                                </div>
+                            </div>`;
+                        }
+                        if (params.dataType === 'edge') {
+                            return `${params.data.source} <span style="color:#00f2ff">--- ${params.data.label.formatter} ---></span> ${params.data.target}`;
+                        }
+                    },
+                    backgroundColor: 'transparent', borderWidth: 0, padding: 0, extraCssText: 'box-shadow: none;'
+                },
+                legend: { show: false, data: [{name:'核心'},{name:'比特物理层'},{name:'交互界面层'},{name:'智能代理层'},{name:'社会生活层'},{name:'产业变革层'},{name:'历史语境'}] },
+                series: [
+                    {
+                        type: 'graph', layout: 'force', roam: true, draggable: true, zoom: 0.7,
+                        data: data, links: links,
+                        categories: [ { name: '核心' }, { name: '比特物理层' }, { name: '交互界面层' }, { name: '智能代理层' }, { name: '社会生活层' }, { name: '产业变革层' }, { name: '历史语境' } ],
+                        label: { show: true, position: 'right', formatter: '{b}', color: '#eee', fontSize: 12, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 3, padding: [2, 4] },
+                        edgeLabel: { show: true, fontSize: 10, color: '#aaa', formatter: function (x) { return x.data.label.formatter; }, backgroundColor: 'rgba(11, 15, 25, 0.8)', borderRadius: 4, padding: [2, 4] },
+                        lineStyle: { color: 'source', curveness: 0.15, width: 1.5, opacity: 0.7 },
+                        force: { repulsion: 1000, gravity: 0.06, edgeLength: [120, 260], layoutAnimation: true },
+                        emphasis: { focus: 'adjacency', lineStyle: { width: 4 }, edgeLabel: { color: '#fff', fontWeight: 'bold' } }
+                    }
+                ]
+            };
+
+            myChart.setOption(option);
+            myChart.on('mouseover', function (params) {
+                if (params.dataType === 'node') addLog(`> Accessing node data: [${params.name}]...`);
+                else if (params.dataType === 'edge') addLog(`> Tracing link: ${params.data.source} -> ${params.data.target}`);
+            });
+            window.addEventListener('resize', function() { myChart.resize(); });
+        }
+
+        // 辅助函数
+        function addLog(msg) {
+            const consoleDiv = document.getElementById('consoleLog');
+            if(!consoleDiv) return;
+            const time = new Date().toLocaleTimeString('en-US', {hour12: false});
+            const line = document.createElement('div');
+            line.className = 'log-line';
+            line.innerHTML = `<span style="opacity:0.5">[${time}]</span> ${msg}`;
+            consoleDiv.prepend(line);
+            if (consoleDiv.children.length > 6) consoleDiv.lastChild.remove();
+        }
+
+        function focusCategory(catName, btnElement) {
+            document.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+            btnElement.classList.add('active');
+            if (catName === 'all') myChart.dispatchAction({ type: 'legendAllSelect' });
+            else {
+                myChart.dispatchAction({ type: 'legendAllSelect' }); 
+                const allCats = ['核心', '比特物理层', '交互界面层', '智能代理层', '社会生活层', '产业变革层', '历史语境'];
+                allCats.forEach(name => {
+                    if (name !== catName && name !== '核心') myChart.dispatchAction({ type: 'legendUnSelect', name: name });
+                    else myChart.dispatchAction({ type: 'legendSelect', name: name });
+                });
+            }
+            addLog(`> Filter applied: Showing [${catName}]`);
+        }
+
+        function resetView(btn) {
+            document.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            myChart.dispatchAction({ type: 'legendAllSelect' });
+            myChart.dispatchAction({ type: 'restore' }); 
+            addLog(`> View reset. Displaying all nodes.`);
+        }
+    </script>
+</body>
+</html>
